@@ -982,6 +982,18 @@
   .voice-list { list-style: none; margin: 4px 0 18px; padding-left: 14px; border-left: 2px solid var(--border-bright); }
   .voice-list li { color: var(--text); font-size: 13px; line-height: 2; }
   .safety-block .note { margin-top: 20px; }
+  .comment-form { display: grid; gap: 10px; max-width: 640px; margin-top: 16px; }
+  .comment-form input, .comment-form textarea { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--border-bright); border-radius: 4px; padding: 10px 12px; font: inherit; }
+  .comment-form textarea { min-height: 96px; resize: vertical; }
+  .comment-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .comment-form .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .comment-form button { background: var(--accent); color: #0b0c0e; border: 0; border-radius: 4px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+  .comment-form button:disabled { opacity: 0.5; cursor: default; }
+  .comment-status { color: var(--muted); font-size: 13px; }
+  .comment-list { list-style: none; margin-top: 28px; display: grid; gap: 14px; max-width: 720px; }
+  .comment-list li { border-left: 2px solid var(--border-bright); padding: 4px 0 4px 14px; }
+  .comment-meta { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .comment-body { white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
 
@@ -1017,6 +1029,7 @@
     <a href="#trial"><strong>体験版</strong><span>無料・登録なし</span></a>
     <a href="#api-cost"><strong>料金</strong><span>APIは自己負担</span></a>
     <a href="#notes"><strong>注意</strong><span>必要なもの</span></a>
+    <a href="#comments"><strong>感想</strong><span>書き込む</span></a>
   </div>
 
   <div class="quick-summary">
@@ -1229,6 +1242,26 @@
   </div>
 </section>
 
+<hr class="divider">
+
+<section class="section" id="comments">
+  <p class="section-label">感想・質問</p>
+  <h2 class="section-title">使ってみた感想や、詰まったところを教えてください。</h2>
+  <p class="note">書き込みはこのページに公開されます。メールアドレスや API キーなど、個人や秘密の情報は書かないでください。リンク(URL)は書き込めません。不適切な書き込みは削除します。</p>
+
+  <form class="comment-form" id="comment-form" autocomplete="off">
+    <input type="text" id="comment-name" maxlength="20" placeholder="名前(省略すると「名無しさん」)">
+    <textarea id="comment-body" maxlength="200" placeholder="感想・質問・詰まったところ(200字まで)" required></textarea>
+    <div class="hp" aria-hidden="true"><input type="text" id="comment-website" tabindex="-1"></div>
+    <div class="row">
+      <button type="submit" id="comment-submit">書き込む</button>
+      <span class="comment-status" id="comment-status">0 / 200</span>
+    </div>
+  </form>
+
+  <ul class="comment-list" id="comment-list"></ul>
+</section>
+
 <footer>
   <span>© 2026 Observer · v3.6 体験版</span>
   <!-- 閲覧者カウンター: 同じブラウザからは 1 日 1 回だけ数える。個人を特定する情報は送らない。 -->
@@ -1248,6 +1281,47 @@
         if (!counted) { try { localStorage.setItem(key, '1'); } catch (e) {} }
       })
       .catch(function () { el.textContent = '-'; });
+  })();
+  </script>
+  <script>
+  (function () {
+    var API = 'https://observer-counter.product601904.workers.dev/comments';
+    var form = document.getElementById('comment-form');
+    var list = document.getElementById('comment-list');
+    var nameEl = document.getElementById('comment-name');
+    var bodyEl = document.getElementById('comment-body');
+    var hpEl = document.getElementById('comment-website');
+    var btn = document.getElementById('comment-submit');
+    var status = document.getElementById('comment-status');
+    if (!form || !list) return;
+    var messages = { length: '1〜200字で書いてください。', link: 'リンク(URL)や記号 < > は書き込めません。', busy: '書き込みが混み合っています。少し時間をおいてください。' };
+    function render(items) {
+      list.textContent = '';
+      if (!items.length) { var e = document.createElement('li'); e.className = 'comment-meta'; e.textContent = 'まだ書き込みはありません。'; list.appendChild(e); return; }
+      items.forEach(function (c) {
+        var li = document.createElement('li');
+        var meta = document.createElement('div'); meta.className = 'comment-meta'; meta.textContent = (c.name || '名無しさん') + ' · ' + (c.at || '');
+        var body = document.createElement('div'); body.className = 'comment-body'; body.textContent = c.body || '';
+        li.appendChild(meta); li.appendChild(body); list.appendChild(li);
+      });
+    }
+    function load() {
+      fetch(API).then(function (r) { return r.json(); }).then(function (d) { render(d.comments || []); }).catch(function () { list.textContent = ''; });
+    }
+    bodyEl.addEventListener('input', function () { status.textContent = bodyEl.value.length + ' / 200'; });
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      btn.disabled = true; status.textContent = '送信中…';
+      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nameEl.value, body: bodyEl.value, website: hpEl.value }) })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (x) {
+          if (x.ok) { bodyEl.value = ''; status.textContent = '書き込みました。ありがとうございます。'; load(); }
+          else { status.textContent = messages[x.d && x.d.error] || '書き込めませんでした。'; }
+        })
+        .catch(function () { status.textContent = '書き込めませんでした。時間をおいてもう一度お試しください。'; })
+        .then(function () { btn.disabled = false; });
+    });
+    load();
   })();
   </script>
   <div style="display: flex; gap: 24px;">
